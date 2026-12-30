@@ -1,0 +1,20 @@
+[Unit]
+Description=Tranquility Dynamics Discord Telemetry Bot
+Wants=network-online.target
+After=network-online.target docker.service tranquility-meshtastic.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=grandparex
+Group=grandparex
+WorkingDirectory=/opt/tranquility
+EnvironmentFile=/opt/tranquility/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/tranquility/.venv/bin/python -m services.discord.main
+Restart=always
+RestartSec=10
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+# Python packages for the Tranquility services.
+# Install with:  .venv/bin/pip install -r requirements.txt
+
+# Discord status bot (services/discord)
+discord.py>=2.0,<3
+aiohttp>=3.8,<4
+
+# MQTT client used by every service (services/common)
+paho-mqtt>=2.0,<3
+
+# Meshtastic collector (services/meshtastic)
+meshtastic>=2.3,<3
+PyPubSub>=4.0,<5
+
+# Telemetry storage (services/storage)
+psycopg[binary]>=3.1,<4
