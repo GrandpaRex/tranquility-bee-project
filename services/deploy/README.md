@@ -46,6 +46,16 @@ journalctl -u tranquility-deploy -n 20
 
 No `[Deploy]` lines means the server was already up to date.
 
+The job runs in the background without your SSH keys. If the log says
+`Could not read from remote repository`, the project was cloned with an SSH
+address. For a public repository, switch the server to the HTTPS address:
+
+```
+git remote set-url origin https://github.com/OWNER/REPOSITORY.git
+```
+
+For a private repository, give the server a read-only deploy key instead.
+
 Set `DEPLOY_HEALTHCHECK_PING_URL` in `.env` to get an alert when a deploy fails
 or the checks stop (Healthchecks.io period 5 minutes, grace 10 minutes).
 
