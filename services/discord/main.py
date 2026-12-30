@@ -31,6 +31,12 @@ latest_telemetry = {}
 last_heard = {}
 node_message_ids = {}
 
+# How far back to look for each node's last reading when the bot starts
+SAVED_TELEMETRY_DAYS = 30
+# The database may still be starting when the server boots, so try a few times
+DB_LOAD_ATTEMPTS = 6
+DB_LOAD_RETRY_SECONDS = 5
+
 # MQTT connection state, set by the MQTT callbacks and shown in the bot embed
 mqtt_connected = False
 mqtt_ever_connected = False
@@ -123,6 +129,75 @@ def store_telemetry(record):
     last_heard[sender] = discord.utils.utcnow()
     
     print(f"[Telemetry] Tracking {len(latest_telemetry)} node(s): {list(latest_telemetry.keys())}")
+
+def load_saved_telemetry():
+    # Fill in each node's last reading from the database, so a restart does
+    # not leave the node embeds frozen until every node reports again.
+    database = os.getenv("POSTGRES_DB")
+    user = os.getenv("POSTGRES_USER")
+    password = os.getenv("POSTGRES_PASSWORD")
+    if not database or not user or not password:
+        print("[DB] Not configured, starting with no saved node readings")
+        return
+
+    # The bot still works without the storage service or its driver
+    try:
+        import psycopg
+    except ImportError:
+        print("[DB] psycopg is not installed, starting with no saved node readings")
+        return
+
+    rows = None
+    for attempt in range(1, DB_LOAD_ATTEMPTS + 1):
+        try:
+            with psycopg.connect(
+                host=os.getenv("POSTGRES_HOST", "127.0.0.1"),
+                port=os.getenv("POSTGRES_PORT", "5432"),
+                dbname=database,
+                user=user,
+                password=password,
+                connect_timeout=5,
+            ) as conn:
+                rows = conn.execute(
+                    """
+                    SELECT d.device_uid,
+                           max(m.time),
+                           last(m.value, m.time) FILTER (WHERE m.metric = 'battery_level'),
+                           last(m.value, m.time) FILTER (WHERE m.metric = 'voltage')
+                    FROM measurements m
+                    JOIN devices d ON d.id = m.device_id
+                    WHERE m.time > now() - make_interval(days => %s)
+                      AND d.device_type = 'meshtastic_node'
+                    GROUP BY d.device_uid
+                    """,
+                    (SAVED_TELEMETRY_DAYS,),
+                ).fetchall()
+            break
+        except psycopg.OperationalError as error:
+            print(f"[DB] Not reachable (attempt {attempt} of {DB_LOAD_ATTEMPTS}): {error!r}")
+            if attempt < DB_LOAD_ATTEMPTS:
+                time.sleep(DB_LOAD_RETRY_SECONDS)
+        except psycopg.Error as error:
+            print(f"[DB] Could not read saved readings: {error!r}")
+            return
+
+    if rows is None:
+        print("[DB] Giving up, starting with no saved node readings")
+        return
+
+    for sender, heard_at, battery, voltage in rows:
+        # The database stores numbers as decimals; show 95 as 95, not 95.0
+        if battery is not None and float(battery).is_integer():
+            battery = int(battery)
+
+        latest_telemetry[sender] = {
+            "sender": sender,
+            "battery": battery,
+            "voltage": voltage,
+        }
+        last_heard[sender] = heard_at
+
+    print(f"[DB] Loaded saved readings for {len(rows)} node(s)")
 
 def load_node_message_ids():
     try:
@@ -308,6 +383,8 @@ if __name__ == "__main__":
     mqtt_client = None
     # Restore saved Discord node message IDs
     node_message_ids.update(load_node_message_ids())
+    # Restore each node's last reading before live telemetry starts arriving
+    load_saved_telemetry()
         
     try:
         mqtt_client = create_mqtt_client("tranquility-discord")
