@@ -28,6 +28,10 @@ latest_telemetry = {}
 last_heard = {}
 node_message_ids = {}
 
+# MQTT connection state, set by the MQTT callbacks and shown in the bot embed
+mqtt_connected = False
+mqtt_ever_connected = False
+
 intents = discord.Intents.default()
 discord_client = discord.Client(intents=intents)
 
@@ -62,38 +66,45 @@ async def update_bot_message(channel, embed):
 async def on_ready():
     print(f"Logged in as {discord_client.user}")
 
-    channel = discord_client.get_channel(channel_id)
-
-    if channel is not None:
-        embed = build_bot_embed()
-        message = await update_bot_message(channel, embed)
-
-        print("[Discord] Status embed set")
-        print(f"[Discord] Status message ID: {message.id}")
-    else:
-        print(f"[Discord] Channel {channel_id} not found")
-
+    # on_ready can fire again after a reconnect, so only start the loop once
     if not hasattr(discord_client, "status_task"):
         discord_client.status_task = asyncio.create_task(
             update_status_embed()
         )
 
 def on_mqtt_connect(client, userdata, flags, reason_code, properties):
+    global mqtt_connected, mqtt_ever_connected
+
     if reason_code == 0:
+        mqtt_connected = True
+        mqtt_ever_connected = True
         print("[MQTT] Discord bot connected")
         client.subscribe("tranquility/telemetry/device", qos=1)
     else:
+        mqtt_connected = False
         print(f"[MQTT] Connection failed: {reason_code}")
 
-def on_mqtt_message(client, userdata, message):
-    payload = message.payload.decode("utf-8")
-    print(f"[MQTT] Received: {payload}")
+def on_mqtt_disconnect(client, userdata, disconnect_flags, reason_code, properties):
+    global mqtt_connected
 
+    # paho reconnects by itself, and on_mqtt_connect sets this back to True
+    mqtt_connected = False
+    print(f"[MQTT] Discord bot disconnected: {reason_code}")
+
+def on_mqtt_message(client, userdata, message):
+    # An uncaught error here would kill the MQTT thread
     try:
+        payload = message.payload.decode("utf-8")
         record = json.loads(payload)
-    except json.JSONDecodeError:
+    except (UnicodeDecodeError, json.JSONDecodeError):
         print("[MQTT] Invalid JSON received")
         return
+
+    if not isinstance(record, dict):
+        print("[MQTT] Ignoring payload that is not a JSON object")
+        return
+
+    print(f"[MQTT] Received: {payload}")
 
     if discord_client.is_ready():
         discord_client.loop.call_soon_threadsafe(store_telemetry, record)
@@ -136,7 +147,8 @@ async def update_node_embeds():
         print("[Discord] Node status channel not found")
         return
     
-    for sender, record in latest_telemetry.items():
+    # Copy the items: new telemetry can arrive while we await Discord
+    for sender, record in list(latest_telemetry.items()):
         # Build an embed for this node
         embed = build_node_embed(sender, record)
 
@@ -159,18 +171,22 @@ async def update_node_embeds():
             save_node_message_ids()
 
 def build_bot_embed():
-    is_online = discord_client.is_ready()
-    
-    if is_online:
-        color_status=discord.Color.green()
-        status_text="🟢 Online"
+    if mqtt_connected:
+        color_status = discord.Color.green()
+        status_text = "🟢 Operational"
+        description = "Connected to MQTT and listening for telemetry."
+    elif not mqtt_ever_connected:
+        color_status = discord.Color.yellow()
+        status_text = "🟡 Starting Up"
+        description = "Waiting for the first MQTT connection."
     else:
-        color_status=discord.Color.yellow()
-        status_text="🟡 Starting Up"
+        color_status = discord.Color.orange()
+        status_text = "🟠 Degraded"
+        description = "MQTT connection lost. Trying to reconnect."
     
     embed = discord.Embed(
         title="🐝 Tranquility Bee Monitor",
-        description="Telemetry monitoring system initialized.",
+        description=description,
         color=color_status
     )
     
@@ -250,19 +266,20 @@ def build_node_embed(sender, record):
     return embed
 
 async def update_status_embed():
-    channel = discord_client.get_channel(channel_id)
-
-    if channel is None:
-        print("[Discord] Status channel not found")
-        return
-
     while not discord_client.is_closed():
-        embed = build_bot_embed()
+        # One failed update must not end the loop, or the embeds would freeze
+        try:
+            channel = discord_client.get_channel(channel_id)
 
-        await update_bot_message(channel, embed)
-        print("[Discord] Status embed updated")
+            if channel is None:
+                print(f"[Discord] Status channel {channel_id} not found")
+            else:
+                await update_bot_message(channel, build_bot_embed())
+                print("[Discord] Status embed updated")
 
-        await update_node_embeds()
+                await update_node_embeds()
+        except Exception as error:
+            print(f"[Discord] Update failed, retrying in 30s: {error!r}")
 
         await asyncio.sleep(30)
     
@@ -274,8 +291,10 @@ if __name__ == "__main__":
     try:
         mqtt_client = create_mqtt_client("tranquility-discord")
         mqtt_client.on_connect = on_mqtt_connect
+        mqtt_client.on_disconnect = on_mqtt_disconnect
         mqtt_client.on_message = on_mqtt_message
-        mqtt_client.connect("127.0.0.1", 1883, 60)
+        # connect_async lets loop_start keep retrying if the broker is down
+        mqtt_client.connect_async("127.0.0.1", 1883, 60)
         mqtt_client.loop_start()
 
         if token is not None:
