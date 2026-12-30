@@ -1,0 +1,6 @@
+# Lets the deploy job restart the Tranquility services, and nothing else.
+grandparex ALL=(root) NOPASSWD: /usr/bin/systemctl restart tranquility-discord, /usr/bin/systemctl restart tranquility-meshtastic, /usr/bin/systemctl restart tranquility-storage
+
+# Optional, for deploys triggered from GitHub: lets the deploy login start
+# the deploy job, and nothing else.
+tranquility-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start tranquility-deploy.service

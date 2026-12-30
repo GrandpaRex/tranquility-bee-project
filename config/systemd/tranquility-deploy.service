@@ -1,0 +1,13 @@
+[Unit]
+Description=Tranquility Dynamics Deploy From Git
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=grandparex
+Group=grandparex
+WorkingDirectory=/opt/tranquility
+EnvironmentFile=/opt/tranquility/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/tranquility/.venv/bin/python -m services.deploy.main
