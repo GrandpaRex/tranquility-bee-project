@@ -4,7 +4,15 @@ from pubsub import pub
 from services.meshtastic.packet_handler import process_packet
 from services.meshtastic.mqtt_publisher import serialize_telemetry
 from services.common.mqtt_client import create_mqtt_client
-import time
+import sys
+import threading
+
+# Set when the library reports that the link to the radio is gone
+connection_lost = threading.Event()
+
+def on_connection_lost(interface):
+    print("[Meshtastic] Connection to the radio was lost")
+    connection_lost.set()
 
 def on_receive(packet, interface, mqtt_client):
     record = process_packet(packet)
@@ -23,12 +31,18 @@ def serial_interface():
 
 def shutdown(connection):
     if connection is not None:
-        connection.close()
-        print("THG1 connection closed")
+        # Closing a radio that has already gone away can fail; that is fine
+        try:
+            connection.close()
+            print("THG1 connection closed")
+        except Exception as error:
+            print(f"THG1 close failed: {error}")
     
 if __name__ == '__main__':
     connection = None
     mqtt_client = None
+    # A non-zero exit code tells systemd the collector failed, so it restarts it
+    exit_code = 0
     
     try:
         mqtt_client = create_mqtt_client("tranquility-thg1")
@@ -38,15 +52,21 @@ if __name__ == '__main__':
             on_receive(packet, interface, mqtt_client)
             
         pub.subscribe(receive_callback, "meshtastic.receive")
+        pub.subscribe(on_connection_lost, "meshtastic.connection.lost")
         connection = serial_interface()
-        while True:
-            time.sleep(1)
+        # wait() returns True as soon as the radio connection is lost
+        while not connection_lost.wait(1):
+            pass
+        exit_code = 1
     except KeyboardInterrupt:
         print("Shutdown requested")
     except Exception as error:
         print(f"THG1 error: {error}")
+        exit_code = 1
     finally:
         if mqtt_client is not None:
             mqtt_client.disconnect()
             mqtt_client.loop_stop()
         shutdown(connection)
+
+    sys.exit(exit_code)
