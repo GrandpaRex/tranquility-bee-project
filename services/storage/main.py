@@ -3,6 +3,7 @@ import math
 import os
 import queue
 import time
+import urllib.request
 from datetime import datetime, timezone
 
 import psycopg
@@ -29,6 +30,13 @@ DB_RETRY_SECONDS = 5
 # Readings wait here until they are written, so a database restart loses nothing
 MAX_PENDING = 10000
 pending = queue.Queue(maxsize=MAX_PENDING)
+
+# Optional: URL of an outside monitor (Healthchecks.io) that alerts when pings stop
+STORAGE_HEALTHCHECK_PING_URL = os.getenv("STORAGE_HEALTHCHECK_PING_URL")
+
+# Ping at most this often, so clearing a backlog does not send a flood of pings
+HEARTBEAT_MIN_SECONDS = 60
+last_heartbeat = None
 
 
 def on_mqtt_connect(client, userdata, flags, reason_code, properties):
@@ -144,6 +152,27 @@ def store_reading(conn, device_ids, received_at, record):
     return len(rows)
 
 
+def send_heartbeat():
+    # Tell the outside monitor that readings are reaching the database.
+    # If writes stop for any reason, the pings stop and the monitor alerts.
+    global last_heartbeat
+
+    if not STORAGE_HEALTHCHECK_PING_URL:
+        return
+
+    now = time.monotonic()
+    if last_heartbeat is not None and now - last_heartbeat < HEARTBEAT_MIN_SECONDS:
+        return
+    last_heartbeat = now
+
+    try:
+        with urllib.request.urlopen(STORAGE_HEALTHCHECK_PING_URL, timeout=10):
+            pass
+    except OSError as error:
+        # Covers refused connections, timeouts and HTTP error replies
+        print(f"[Heartbeat] Ping failed: {error!r}")
+
+
 def close_quietly(conn):
     if conn is not None:
         try:
@@ -175,6 +204,10 @@ def run_storage_loop():
             count = store_reading(conn, device_ids, received_at, record)
             print(f"[DB] Stored {count} measurement(s) from {record['sender']}")
             item = None
+
+            # Only ping when something was really written
+            if count > 0:
+                send_heartbeat()
 
         except (psycopg.OperationalError, psycopg.InterfaceError) as error:
             # Database unreachable: keep the reading and try again shortly
