@@ -1,4 +1,5 @@
-﻿import discord
+﻿import aiohttp
+import discord
 import os
 import paho.mqtt.client as mqtt
 import json
@@ -18,6 +19,8 @@ if message_id is None:
 NODE_MESSAGES_FILE = "/srv/tranquility/discord/node_messages.json"
 STATUS_MESSAGE_FILE = "/srv/tranquility/discord/status_message_id.txt"
 message_id = int(message_id)
+# Optional: URL of an outside monitor (Healthchecks.io) that alerts when pings stop
+HEALTHCHECK_PING_URL = os.getenv("HEALTHCHECK_PING_URL")
 # Restore the current status message ID if one was saved
 try:
     with open(STATUS_MESSAGE_FILE, "r") as file:
@@ -265,6 +268,21 @@ def build_node_embed(sender, record):
     
     return embed
 
+async def send_heartbeat():
+    # Tell the outside monitor we are alive. If the server or the bot dies,
+    # the pings stop and the monitor raises the alert for us.
+    if not HEALTHCHECK_PING_URL:
+        return
+
+    try:
+        timeout = aiohttp.ClientTimeout(total=10)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(HEALTHCHECK_PING_URL) as response:
+                if response.status >= 400:
+                    print(f"[Heartbeat] Ping rejected: HTTP {response.status}")
+    except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+        print(f"[Heartbeat] Ping failed: {error!r}")
+
 async def update_status_embed():
     while not discord_client.is_closed():
         # One failed update must not end the loop, or the embeds would freeze
@@ -278,6 +296,9 @@ async def update_status_embed():
                 print("[Discord] Status embed updated")
 
                 await update_node_embeds()
+
+                # Only ping after a full successful update
+                await send_heartbeat()
         except Exception as error:
             print(f"[Discord] Update failed, retrying in 30s: {error!r}")
 
