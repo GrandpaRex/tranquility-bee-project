@@ -1,0 +1,611 @@
+{
+  "uid": "tranquility-node-telemetry",
+  "title": "Node Telemetry",
+  "tags": [
+    "tranquility",
+    "meshtastic"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "device",
+        "label": "Node",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "tranquility-timescaledb"
+        },
+        "query": "SELECT name AS __text, device_uid AS __value FROM devices ORDER BY name",
+        "definition": "SELECT name AS __text, device_uid AS __value FROM devices ORDER BY name",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "sort": 0
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [],
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Latest reading per node",
+      "description": "Most recent value of each metric inside the selected time range.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "tranquility-timescaledb"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "tranquility-timescaledb"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT\n  d.name AS \"Node\",\n  d.device_uid AS \"ID\",\n  max(m.time) AS \"Last heard\",\n  CASE WHEN last(m.value, m.time) FILTER (WHERE m.metric = 'battery_level') > 100 THEN 'External power'\n       ELSE round(last(m.value, m.time) FILTER (WHERE m.metric = 'battery_level')::numeric)::text || '%' END AS \"Battery\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'voltage') AS \"Voltage\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'rssi') AS \"RSSI\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'snr') AS \"SNR\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'channel_utilization') AS \"Channel use\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'uptime') AS \"Uptime\"\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND d.device_uid IN ($device)\nGROUP BY d.name, d.device_uid\nORDER BY d.name"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last heard"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Voltage"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "volt"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RSSI"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dBm"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "SNR"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dB"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Channel use"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Uptime"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "h"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Battery level",
+      "description": "Nodes on external power report more than 100% and are left off this chart.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "tranquility-timescaledb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "tranquility-timescaledb"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT\n  $__timeGroupAlias(m.time, $__interval),\n  d.name AS metric,\n  avg(m.value) AS value\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND m.metric = 'battery_level'\n  AND d.device_uid IN ($device)\n  AND m.value <= 100\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "pointSize": 5,
+            "showPoints": "auto",
+            "spanNulls": 3600000,
+            "lineInterpolation": "linear",
+            "axisPlacement": "auto"
+          },
+          "min": 0,
+          "max": 100,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Voltage",
+      "description": "Battery voltage reported by each node.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "tranquility-timescaledb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "tranquility-timescaledb"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT\n  $__timeGroupAlias(m.time, $__interval),\n  d.name AS metric,\n  avg(m.value) AS value\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND m.metric = 'voltage'\n  AND d.device_uid IN ($device)\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "volt",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "pointSize": 5,
+            "showPoints": "auto",
+            "spanNulls": 3600000,
+            "lineInterpolation": "linear",
+            "axisPlacement": "auto"
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Signal strength (RSSI)",
+      "description": "How strongly the gateway heard each node. Closer to 0 is stronger.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "tranquility-timescaledb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "tranquility-timescaledb"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT\n  $__timeGroupAlias(m.time, $__interval),\n  d.name AS metric,\n  avg(m.value) AS value\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND m.metric = 'rssi'\n  AND d.device_uid IN ($device)\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dBm",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "pointSize": 5,
+            "showPoints": "auto",
+            "spanNulls": 3600000,
+            "lineInterpolation": "linear",
+            "axisPlacement": "auto"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Signal to noise (SNR)",
+      "description": "Signal quality at the gateway. Higher is better.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "tranquility-timescaledb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "tranquility-timescaledb"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT\n  $__timeGroupAlias(m.time, $__interval),\n  d.name AS metric,\n  avg(m.value) AS value\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND m.metric = 'snr'\n  AND d.device_uid IN ($device)\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dB",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "pointSize": 5,
+            "showPoints": "auto",
+            "spanNulls": 3600000,
+            "lineInterpolation": "linear",
+            "axisPlacement": "auto"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Channel utilization",
+      "description": "Share of time the LoRa channel was busy, as seen by each node.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "tranquility-timescaledb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 22
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "tranquility-timescaledb"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT\n  $__timeGroupAlias(m.time, $__interval),\n  d.name AS metric,\n  avg(m.value) AS value\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND m.metric = 'channel_utilization'\n  AND d.device_uid IN ($device)\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "pointSize": 5,
+            "showPoints": "auto",
+            "spanNulls": 3600000,
+            "lineInterpolation": "linear",
+            "axisPlacement": "auto"
+          },
+          "min": 0,
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Transmit air time",
+      "description": "Share of time each node spent transmitting.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "tranquility-timescaledb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 22
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "tranquility-timescaledb"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT\n  $__timeGroupAlias(m.time, $__interval),\n  d.name AS metric,\n  avg(m.value) AS value\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND m.metric = 'air_util_tx'\n  AND d.device_uid IN ($device)\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "pointSize": 5,
+            "showPoints": "auto",
+            "spanNulls": 3600000,
+            "lineInterpolation": "linear",
+            "axisPlacement": "auto"
+          },
+          "min": 0,
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Uptime",
+      "description": "Hours since each node last restarted. A drop to zero is a reboot.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "tranquility-timescaledb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 30
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "tranquility-timescaledb"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT\n  $__timeGroupAlias(m.time, $__interval),\n  d.name AS metric,\n  avg(m.value) AS value\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND m.metric = 'uptime'\n  AND d.device_uid IN ($device)\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "h",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "pointSize": 5,
+            "showPoints": "auto",
+            "spanNulls": 3600000,
+            "lineInterpolation": "linear",
+            "axisPlacement": "auto"
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    }
+  ]
+}
