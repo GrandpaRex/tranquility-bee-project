@@ -1,6 +1,9 @@
+import importlib
+import importlib.util
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.request
@@ -25,6 +28,10 @@ BRANCH = setting("DEPLOY_BRANCH", "main")
 PING_URL = setting("DEPLOY_HEALTHCHECK_PING_URL")
 # How long to wait after restarting before checking the services stayed up
 SETTLE_SECONDS = float(setting("DEPLOY_SETTLE_SECONDS", "5"))
+# The new commit's tests must pass before the server switches to it.
+# Set DEPLOY_RUN_TESTS=0 to deploy without testing.
+RUN_TESTS = setting("DEPLOY_RUN_TESTS", "1") != "0"
+TEST_TIMEOUT_SECONDS = float(setting("DEPLOY_TEST_TIMEOUT_SECONDS", "300"))
 
 ALL_SERVICES = ["tranquility-meshtastic", "tranquility-storage", "tranquility-discord"]
 
@@ -61,6 +68,8 @@ def run(command, check=True, **options):
         )
     except FileNotFoundError:
         raise DeployError(f"'{command[0]}' is not installed or not on the PATH")
+    except subprocess.TimeoutExpired:
+        raise DeployError(f"'{' '.join(map(str, command[:4]))} ...' took too long and was stopped")
 
     output = result.stdout.decode("utf-8", errors="replace").strip()
 
@@ -119,6 +128,50 @@ def install_requirements(target):
         os.unlink(temp_name)
 
 
+def run_tests(target):
+    # Unpack the new commit into a scratch folder and test it there, so the
+    # running code is untouched unless the tests pass.
+    importlib.invalidate_caches()
+    if importlib.util.find_spec("pytest") is None:
+        raise DeployError(
+            "pytest is not installed, so the new version cannot be tested. "
+            "Run: .venv/bin/pip install -r requirements.txt"
+        )
+
+    with tempfile.TemporaryDirectory(prefix="tranquility-test-") as scratch:
+        archive = Path(scratch) / "commit.tar"
+        folder = Path(scratch) / "code"
+        folder.mkdir()
+
+        git("archive", "--format=tar", "-o", str(archive), target)
+        with tarfile.open(archive) as tar:
+            # Older Python versions do not have the safety filter
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(folder, filter="data")
+            else:
+                tar.extractall(folder)
+
+        if not (folder / "tests").is_dir():
+            print("[Deploy] This version has no tests folder, skipping the test run")
+            return
+
+        code, output = run(
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+            check=False,
+            cwd=folder,
+            timeout=TEST_TIMEOUT_SECONDS,
+        )
+
+    if code != 0:
+        for line in output.splitlines()[-25:]:
+            print(f"[Deploy]   {line}")
+        raise DeployError(
+            f"Tests failed for {target[:7]}; the server stays on its current version"
+        )
+
+    print(f"[Deploy] Tests passed for {target[:7]}")
+
+
 def deploy():
     git("fetch", "--quiet", REMOTE, BRANCH)
     _, current = git("rev-parse", "HEAD")
@@ -150,6 +203,9 @@ def deploy():
     if "requirements.txt" in changed_files:
         install_requirements(target)
         print("[Deploy] Installed updated Python packages")
+
+    if RUN_TESTS:
+        run_tests(target)
 
     git("merge", "--ff-only", "--quiet", target)
     print(f"[Deploy] Updated {current[:7]} -> {target[:7]} ({len(changed_files)} file(s))")

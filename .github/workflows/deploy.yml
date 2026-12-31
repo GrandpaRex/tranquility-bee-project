@@ -1,7 +1,8 @@
 name: Deploy
 
-# Optional. Tells the server to deploy straight after a push to main.
-# Without it the server still deploys by itself within five minutes.
+# Runs the tests on every push to main, then (optional) tells the server to
+# deploy straight away. Without the deploy job the server still deploys by
+# itself within five minutes, and it runs the same tests before it updates.
 # Setup: services/deploy/README.md
 
 on:
@@ -14,8 +15,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python packages
+        run: pip install -r requirements.txt
+
+      - name: Run the tests
+        run: python -m pytest
+
   deploy:
-    # Skipped until the repository variables are filled in
+    # Only after the tests pass. Skipped until the repository variables are filled in.
+    needs: test
     if: ${{ vars.DEPLOY_HOST != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

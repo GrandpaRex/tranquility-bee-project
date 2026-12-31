@@ -1,0 +1,18 @@
+import os
+
+# pytest loads this file before any test module, so it runs before the
+# services are imported and read their settings.
+#
+# The deploy job runs these tests on the real server, with the real .env
+# loaded. Remove anything that could reach a live service, so no test can
+# ping a monitor, copy a backup off the machine or log in to Discord.
+for name in list(os.environ):
+    if name.endswith("_PING_URL"):
+        del os.environ[name]
+
+for name in ("BACKUP_COPY_TO", "DISCORD_BOT_TOKEN"):
+    os.environ.pop(name, None)
+
+# The Discord bot refuses to import without these two
+os.environ["DISCORD_STATUS_CHANNEL_ID"] = "1"
+os.environ["DISCORD_STATUS_MESSAGE_ID"] = "2"

@@ -1,9 +1,9 @@
 # Automatic deploys
 
 Keeps the server on the latest `main`. Every five minutes a timer checks the
-Git remote; when `main` has moved it pulls the change, installs new Python
-packages if `requirements.txt` changed, and restarts only the services whose
-code changed.
+Git remote; when `main` has moved it runs the new version's tests, and if
+they pass it pulls the change, installs new Python packages if
+`requirements.txt` changed, and restarts only the services whose code changed.
 
 It needs no account and no inbound access to the server. An optional GitHub
 workflow can trigger the same job straight after a push.
@@ -13,6 +13,10 @@ workflow can trigger the same job straight after a push.
 - It only ever moves forward. If the server has local edits, its own commits,
   or the remote history was rewritten, it stops and reports a failure. It
   never resets or overwrites the server's copy.
+- It tests before it switches. The new version is unpacked into a temporary
+  folder and its `tests/` are run there. If any test fails the server stays on
+  the version it has, the failing test is printed in the log, and the deploy
+  is reported as failed. Set `DEPLOY_RUN_TESTS=0` in `.env` to turn this off.
 - It restarts `tranquility-meshtastic`, `tranquility-storage` and
   `tranquility-discord` when their code changes, and only if they are running.
 - It does not touch Docker, the database, or files outside the project.
@@ -59,11 +63,23 @@ For a private repository, give the server a read-only deploy key instead.
 Set `DEPLOY_HEALTHCHECK_PING_URL` in `.env` to get an alert when a deploy fails
 or the checks stop (Healthchecks.io period 5 minutes, grace 10 minutes).
 
+## Running the tests yourself
+
+```
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pytest
+```
+
+On Windows the two programs are `.venv\Scripts\pip` and
+`.venv\Scripts\python`. The tests need Git but no database, broker, radio or
+Discord login.
+
 ## Deploy straight after a push (optional)
 
-`.github/workflows/deploy.yml` logs into the server over SSH through a
-Cloudflare Tunnel and starts the same job. It stays switched off until the
-repository variable `DEPLOY_HOST` is set.
+`.github/workflows/deploy.yml` runs the tests on GitHub for every push to
+`main`. If they pass, it logs into the server over SSH through a Cloudflare
+Tunnel and starts the same job. The deploy part stays switched off until the
+repository variable `DEPLOY_HOST` is set; the tests always run.
 
 On the server, create a login that can do nothing except start a deploy:
 

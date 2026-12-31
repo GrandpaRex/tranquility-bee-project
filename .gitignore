@@ -9,6 +9,7 @@ secrets/
 # Runtime / generated
 __pycache__/
 *.pyc
+.pytest_cache/
 *.log
 .venv/
 
