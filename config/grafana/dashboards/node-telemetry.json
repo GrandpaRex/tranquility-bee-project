@@ -7,7 +7,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "editable": true,
   "graphTooltip": 1,
   "refresh": "1m",
@@ -73,7 +73,7 @@
           "format": "table",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT\n  d.name AS \"Node\",\n  d.device_uid AS \"ID\",\n  max(m.time) AS \"Last heard\",\n  CASE WHEN last(m.value, m.time) FILTER (WHERE m.metric = 'battery_level') > 100 THEN 'External power'\n       ELSE round(last(m.value, m.time) FILTER (WHERE m.metric = 'battery_level')::numeric)::text || '%' END AS \"Battery\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'voltage') AS \"Voltage\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'rssi') AS \"RSSI\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'snr') AS \"SNR\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'channel_utilization') AS \"Channel use\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'uptime') AS \"Uptime\"\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND d.device_uid IN ($device)\nGROUP BY d.name, d.device_uid\nORDER BY d.name"
+          "rawSql": "SELECT\n  d.name AS \"Node\",\n  d.device_uid AS \"ID\",\n  max(m.time) AS \"Last heard\",\n  CASE WHEN last(m.value, m.time) FILTER (WHERE m.metric = 'battery_level') > 100 THEN 'External power'\n       ELSE round(last(m.value, m.time) FILTER (WHERE m.metric = 'battery_level')::numeric)::text || '%' END AS \"Battery\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'voltage') AS \"Voltage\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'rssi') AS \"RSSI\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'snr') AS \"SNR\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'channel_utilization') AS \"Channel use\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'uptime') AS \"Uptime\",\n  last(m.value, m.time) FILTER (WHERE m.metric = 'temperature') AS \"Temperature\"\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND d.device_uid IN ($device)\nGROUP BY d.name, d.device_uid\nORDER BY d.name"
         }
       ],
       "fieldConfig": {
@@ -172,6 +172,22 @@
               {
                 "id": "decimals",
                 "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Temperature"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "celsius"
+              },
+              {
+                "id": "decimals",
+                "value": 1
               }
             ]
           }
@@ -591,6 +607,246 @@
             "axisPlacement": "auto"
           },
           "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Temperature",
+      "description": "Temperature at each node that has a sensor. A sensor inside a case reads warm in direct sun.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "tranquility-timescaledb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 38
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "tranquility-timescaledb"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT\n  $__timeGroupAlias(m.time, $__interval),\n  d.name AS metric,\n  avg(m.value) AS value\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND m.metric = 'temperature'\n  AND d.device_uid IN ($device)\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "pointSize": 5,
+            "showPoints": "auto",
+            "spanNulls": 3600000,
+            "lineInterpolation": "linear",
+            "axisPlacement": "auto"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Humidity",
+      "description": "Relative humidity at each node that has a sensor.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "tranquility-timescaledb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 38
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "tranquility-timescaledb"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT\n  $__timeGroupAlias(m.time, $__interval),\n  d.name AS metric,\n  avg(m.value) AS value\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND m.metric = 'humidity'\n  AND d.device_uid IN ($device)\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "pointSize": 5,
+            "showPoints": "auto",
+            "spanNulls": 3600000,
+            "lineInterpolation": "linear",
+            "axisPlacement": "auto"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Barometric pressure",
+      "description": "Air pressure at each node that has a sensor.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "tranquility-timescaledb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 46
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "tranquility-timescaledb"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT\n  $__timeGroupAlias(m.time, $__interval),\n  d.name AS metric,\n  avg(m.value) AS value\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND m.metric = 'barometric_pressure'\n  AND d.device_uid IN ($device)\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pressurehpa",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "pointSize": 5,
+            "showPoints": "auto",
+            "spanNulls": 3600000,
+            "lineInterpolation": "linear",
+            "axisPlacement": "auto"
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Light",
+      "description": "Light level at each node that has a sensor.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "tranquility-timescaledb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 46
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "tranquility-timescaledb"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT\n  $__timeGroupAlias(m.time, $__interval),\n  d.name AS metric,\n  avg(m.value) AS value\nFROM measurements m\nJOIN devices d ON d.id = m.device_id\nWHERE $__timeFilter(m.time)\n  AND m.metric = 'light'\n  AND d.device_uid IN ($device)\nGROUP BY 1, 2\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "lux",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "pointSize": 5,
+            "showPoints": "auto",
+            "spanNulls": 3600000,
+            "lineInterpolation": "linear",
+            "axisPlacement": "auto"
+          },
           "decimals": 0
         },
         "overrides": []

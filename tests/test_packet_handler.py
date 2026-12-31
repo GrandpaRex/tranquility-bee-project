@@ -60,12 +60,53 @@ def test_unapproved_sender_is_rejected():
     assert process_packet(telemetry_packet(sender="!deadbeef", batteryLevel=95)) is None
 
 
-def test_telemetry_without_device_metrics_is_ignored():
-    # Environment and power telemetry arrive on the same port
+def environment_packet(**readings):
     packet = telemetry_packet()
-    packet["decoded"]["telemetry"] = {"environmentMetrics": {"temperature": 21.5}}
+    packet["decoded"]["telemetry"] = {"time": 1798675200, "environmentMetrics": readings}
+    return packet
+
+
+def test_environment_readings_become_a_record():
+    packet = environment_packet(
+        temperature=21.5, relativeHumidity=48.0, barometricPressure=1013.2, lux=320.0
+    )
+
+    assert process_packet(packet) == {
+        "sender": APPROVED,
+        "receiver": "^all",
+        "rssi": -71,
+        "snr": 6.5,
+        "temperature": 21.5,
+        "humidity": 48.0,
+        "pressure": 1013.2,
+        "light": 320.0,
+    }
+
+
+def test_environment_record_only_has_the_readings_the_node_sent():
+    record = process_packet(environment_packet(temperature=-3.0, lux=0.0))
+
+    # Freezing and darkness are real readings, not missing ones
+    assert record["temperature"] == -3.0
+    assert record["light"] == 0.0
+    assert "humidity" not in record
+    assert "battery" not in record
+
+
+def test_environment_from_an_unapproved_sender_is_rejected():
+    packet = environment_packet(temperature=21.5)
+    packet["fromId"] = "!deadbeef"
 
     assert process_packet(packet) is None
+
+
+def test_telemetry_with_nothing_we_store_is_ignored():
+    # Power, air quality and unknown environment readings share this packet type
+    packet = telemetry_packet()
+    packet["decoded"]["telemetry"] = {"powerMetrics": {"ch1Voltage": 5.0}}
+    assert process_packet(packet) is None
+
+    assert process_packet(environment_packet(gasResistance=12.0)) is None
 
 
 def test_other_packets_are_ignored():

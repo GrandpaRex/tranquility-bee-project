@@ -32,6 +32,17 @@ def test_build_rows_maps_fields_to_metrics_and_units():
     ]
 
 
+def test_build_rows_stores_environment_readings():
+    record = {"sender": "!abc", "temperature": -3.5, "humidity": 48, "pressure": 1013.2, "light": 0}
+
+    assert storage.build_rows(record) == [
+        ("temperature", -3.5, "°C"),
+        ("humidity", 48.0, "%"),
+        ("barometric_pressure", 1013.2, "hPa"),
+        ("light", 0.0, "lx"),
+    ]
+
+
 def test_build_rows_skips_values_that_are_not_real_numbers():
     record = {
         "battery": None,

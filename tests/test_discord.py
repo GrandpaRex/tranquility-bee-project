@@ -72,6 +72,64 @@ def test_store_telemetry_tracks_the_node():
     assert NODE in bot.last_heard
 
 
+def test_environment_message_does_not_wipe_the_battery_reading():
+    # Battery and environment readings arrive in separate messages
+    bot.store_telemetry({"sender": NODE, "battery": 95, "voltage": 4.1})
+    bot.store_telemetry({"sender": NODE, "temperature": 21.5})
+    bot.store_telemetry({"sender": NODE, "battery": 94, "voltage": None})
+
+    assert bot.latest_telemetry[NODE] == {
+        "sender": NODE,
+        "battery": 94,
+        "voltage": 4.1,
+        "temperature": 21.5,
+    }
+
+
+def test_environment_readings_are_shown_when_a_node_has_them():
+    heard(10)
+
+    embed = bot.build_node_embed(
+        NODE, {"battery": 95, "temperature": 20.0, "humidity": 48.4, "light": 0}
+    )
+
+    assert field(embed, "Environment") == (
+        "Temperature: 20.0 °C (68.0 °F)\nHumidity: 48%\nLight: 0 lx"
+    )
+
+
+def test_environment_field_is_left_out_for_a_node_without_sensors():
+    heard(10)
+
+    embed = bot.build_node_embed(NODE, {"battery": 95, "voltage": 4.1})
+
+    assert "Environment" not in [item.name for item in embed.fields]
+
+
+def test_saved_rows_are_restored_from_the_database():
+    older = discord.utils.utcnow() - timedelta(minutes=40)
+    newer = discord.utils.utcnow() - timedelta(minutes=5)
+
+    count = bot.restore_saved_rows([
+        (NODE, "battery_level", older, 95.0),
+        (NODE, "voltage", older, 4.125),
+        (NODE, "temperature", newer, 21.5),
+        (NODE, "rssi", older, -71.0),
+        ("!other000", "battery_level", older, 101.0),
+    ])
+
+    assert count == 2
+    assert bot.latest_telemetry[NODE] == {
+        "sender": NODE,
+        "battery": 95,
+        "voltage": 4.125,
+        "temperature": 21.5,
+    }
+    # The newest reading of any kind decides when the node was last heard
+    assert bot.last_heard[NODE] == newer
+    assert bot.latest_telemetry["!other000"]["battery"] == 101
+
+
 def test_store_telemetry_ignores_records_without_a_sender():
     bot.store_telemetry({"battery": 95})
 

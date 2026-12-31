@@ -66,6 +66,15 @@ listening_since = None
 
 # How far back to look for each node's last reading when the bot starts
 SAVED_TELEMETRY_DAYS = 30
+# Database metric name -> telemetry field shown in the node embeds
+SAVED_FIELDS = {
+    "battery_level": "battery",
+    "voltage": "voltage",
+    "temperature": "temperature",
+    "humidity": "humidity",
+    "barometric_pressure": "pressure",
+    "light": "light",
+}
 # The database may still be starting when the server boots, so try a few times
 DB_LOAD_ATTEMPTS = 6
 DB_LOAD_RETRY_SECONDS = 5
@@ -166,8 +175,12 @@ def store_telemetry(record):
     sender = record.get("sender")
     if sender is None:
         return
-    # Save the latest telemetry received from this node
-    latest_telemetry[sender] = record
+    # Battery and environment readings arrive in separate messages, so add
+    # the new values to what is already known instead of replacing it
+    known = latest_telemetry.setdefault(sender, {"sender": sender})
+    for field, value in record.items():
+        if value is not None:
+            known[field] = value
     
     # Record when the homehost received this telemetry
     last_heard[sender] = discord.utils.utcnow()
@@ -205,14 +218,14 @@ def load_saved_telemetry():
                 rows = conn.execute(
                     """
                     SELECT d.device_uid,
+                           m.metric,
                            max(m.time),
-                           last(m.value, m.time) FILTER (WHERE m.metric = 'battery_level'),
-                           last(m.value, m.time) FILTER (WHERE m.metric = 'voltage')
+                           last(m.value, m.time)
                     FROM measurements m
                     JOIN devices d ON d.id = m.device_id
                     WHERE m.time > now() - make_interval(days => %s)
                       AND d.device_type = 'meshtastic_node'
-                    GROUP BY d.device_uid
+                    GROUP BY d.device_uid, m.metric
                     """,
                     (SAVED_TELEMETRY_DAYS,),
                 ).fetchall()
@@ -229,19 +242,29 @@ def load_saved_telemetry():
         print("[DB] Giving up, starting with no saved node readings")
         return
 
-    for sender, heard_at, battery, voltage in rows:
-        # The database stores numbers as decimals; show 95 as 95, not 95.0
-        if battery is not None and float(battery).is_integer():
-            battery = int(battery)
+    count = restore_saved_rows(rows)
+    print(f"[DB] Loaded saved readings for {count} node(s)")
 
-        latest_telemetry[sender] = {
-            "sender": sender,
-            "battery": battery,
-            "voltage": voltage,
-        }
-        last_heard[sender] = heard_at
+def restore_saved_rows(rows):
+    # Each row is one node's latest value of one metric
+    for sender, metric, heard_at, value in rows:
+        record = latest_telemetry.setdefault(sender, {"sender": sender})
 
-    print(f"[DB] Loaded saved readings for {len(rows)} node(s)")
+        # Any metric counts towards when the node was last heard
+        if sender not in last_heard or heard_at > last_heard[sender]:
+            last_heard[sender] = heard_at
+
+        field = SAVED_FIELDS.get(metric)
+        if field is None:
+            continue
+
+        # The database stores every number with decimals; show 95 as 95, not 95.0
+        value = float(value)
+        if field == "battery" and value.is_integer():
+            value = int(value)
+        record[field] = value
+
+    return len(latest_telemetry)
 
 def load_node_message_ids():
     try:
@@ -376,6 +399,35 @@ def build_bot_embed():
     
     return embed
 
+def environment_lines(record):
+    def number(field):
+        value = record.get(field)
+        # bool is a kind of int in Python, so rule it out first
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return value
+
+    lines = []
+
+    temperature = number("temperature")
+    if temperature is not None:
+        fahrenheit = temperature * 9 / 5 + 32
+        lines.append(f"Temperature: {temperature:.1f} °C ({fahrenheit:.1f} °F)")
+
+    humidity = number("humidity")
+    if humidity is not None:
+        lines.append(f"Humidity: {humidity:.0f}%")
+
+    pressure = number("pressure")
+    if pressure is not None:
+        lines.append(f"Pressure: {pressure:.0f} hPa")
+
+    light = number("light")
+    if light is not None:
+        lines.append(f"Light: {light:.0f} lx")
+
+    return lines
+
 def build_node_embed(sender, record):
     heard_at = last_heard.get(sender)
     
@@ -431,6 +483,15 @@ def build_node_embed(sender, record):
         ),
         inline=False
     )
+
+    # Only nodes with sensors have these, so the field is left out otherwise
+    environment = environment_lines(record)
+    if environment:
+        embed.add_field(
+            name="Environment",
+            value="\n".join(environment),
+            inline=False
+        )
 
     # The Discord embed refreshes every 30 seconds
     embed.add_field(

@@ -22,6 +22,11 @@ METRICS = {
     "uptime_hours": ("uptime", "h"),
     "rssi": ("rssi", "dBm"),
     "snr": ("snr", "dB"),
+    # Environment readings, from nodes that have the sensors
+    "temperature": ("temperature", "°C"),
+    "humidity": ("humidity", "%"),
+    "pressure": ("barometric_pressure", "hPa"),
+    "light": ("light", "lx"),
 }
 
 # How long to wait before retrying when the database is unreachable
