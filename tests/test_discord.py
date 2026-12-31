@@ -28,11 +28,15 @@ def field(embed, name):
     "seconds_ago, status, color",
     [
         (10, "🟢 Online", discord.Color.green()),
-        (600, "🟡 Stale", discord.Color.yellow()),
-        (3600, "🔴 Offline", discord.Color.red()),
+        # A node on a 30 minute timer is still online just before its next reading
+        (35 * 60, "🟢 Online", discord.Color.green()),
+        (50 * 60, "🟡 Stale", discord.Color.yellow()),
+        (70 * 60, "🔴 Offline", discord.Color.red()),
     ],
 )
-def test_node_status_follows_how_long_ago_it_was_heard(seconds_ago, status, color):
+def test_node_status_follows_how_long_ago_it_was_heard(monkeypatch, seconds_ago, status, color):
+    # Red after an hour of silence, the same as the alert
+    monkeypatch.setattr(bot, "ALERT_SETTINGS", bot.alerts.AlertSettings(offline_seconds=3600))
     heard(seconds_ago)
 
     embed = bot.build_node_embed(NODE, {"battery": 95, "voltage": 4.1})

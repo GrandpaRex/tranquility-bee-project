@@ -438,13 +438,18 @@ def build_node_embed(sender, record):
     else:
         heard_display = discord.utils.format_dt(heard_at, "R")
         age_seconds = (discord.utils.utcnow() - heard_at).total_seconds()
-        if age_seconds < 300:
+        # Nodes report on their own timers, some only every half hour. A node
+        # turns red after the same silence that raises an alert, and yellow
+        # for the last third of that time as a warning.
+        offline_seconds = ALERT_SETTINGS.offline_seconds
+        stale_seconds = offline_seconds * 2 / 3
+        if age_seconds <= stale_seconds:
             health_status = "🟢 Online"
             color_status = discord.Color.green()
-        elif 300 <= age_seconds <= 900:
+        elif age_seconds <= offline_seconds:
             health_status = "🟡 Stale"
             color_status = discord.Color.yellow()
-        elif age_seconds > 900:
+        else:
             health_status = "🔴 Offline"
             color_status = discord.Color.red()
         

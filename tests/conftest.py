@@ -13,6 +13,11 @@ for name in list(os.environ):
 for name in ("BACKUP_COPY_TO", "DISCORD_BOT_TOKEN"):
     os.environ.pop(name, None)
 
+# Test against the default alert settings, not this server's own choices
+for name in list(os.environ):
+    if name.startswith("DISCORD_ALERT"):
+        del os.environ[name]
+
 # The Discord bot refuses to import without these two
 os.environ["DISCORD_STATUS_CHANNEL_ID"] = "1"
 os.environ["DISCORD_STATUS_MESSAGE_ID"] = "2"

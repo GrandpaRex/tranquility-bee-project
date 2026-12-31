@@ -64,6 +64,7 @@ def process_packet(packet):
         record.update(readings)
         return record
 
-    kinds = ", ".join(key for key in telemetry if key != "time") or "nothing"
+    # "raw" is the library's own copy of the packet, not a reading
+    kinds = ", ".join(key for key in telemetry if key not in ("time", "raw")) or "nothing"
     print(f"[Packet] Telemetry from {sender} has nothing we store (it has: {kinds})")
     return None
