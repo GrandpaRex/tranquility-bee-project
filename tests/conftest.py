@@ -18,6 +18,6 @@ for name in list(os.environ):
     if name.startswith("DISCORD_ALERT"):
         del os.environ[name]
 
-# The Discord bot refuses to import without these two
+# The Discord bot refuses to import without a status channel
 os.environ["DISCORD_STATUS_CHANNEL_ID"] = "1"
-os.environ["DISCORD_STATUS_MESSAGE_ID"] = "2"
+os.environ.pop("DISCORD_STATUS_MESSAGE_ID", None)

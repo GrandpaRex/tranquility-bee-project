@@ -4,8 +4,13 @@ from pubsub import pub
 from services.meshtastic.packet_handler import process_packet
 from services.meshtastic.mqtt_publisher import serialize_telemetry
 from services.common.mqtt_client import create_mqtt_client
+import os
 import sys
 import threading
+
+# Where the radio is plugged in. Boards with a different USB chip show up
+# under another name, such as /dev/ttyUSB0.
+SERIAL_PORT = (os.getenv("MESHTASTIC_SERIAL_PORT") or "").strip() or "/dev/ttyACM0"
 
 # Set when the library reports that the link to the radio is gone
 connection_lost = threading.Event()
@@ -26,7 +31,7 @@ def on_receive(packet, interface, mqtt_client):
         print(f"[MQTT] Publish queued: {result.rc}")
     
 def serial_interface():
-    serialInterface = meshtastic.serial_interface.SerialInterface(devPath="/dev/ttyACM0")
+    serialInterface = meshtastic.serial_interface.SerialInterface(devPath=SERIAL_PORT)
     return serialInterface
 
 def shutdown(connection):

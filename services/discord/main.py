@@ -15,12 +15,12 @@ channel_id = os.getenv("DISCORD_STATUS_CHANNEL_ID")
 if channel_id is None:
     raise ValueError("Discord status channel ID is missing")
 channel_id = int(channel_id)
+# Optional: an existing message for the bot to keep updated. Without it the
+# bot posts a new status message the first time it runs and remembers it.
 message_id = os.getenv("DISCORD_STATUS_MESSAGE_ID")
-if message_id is None:
-    raise  ValueError("Discord status message ID is missing")
 NODE_MESSAGES_FILE = "/srv/tranquility/discord/node_messages.json"
 STATUS_MESSAGE_FILE = "/srv/tranquility/discord/status_message_id.txt"
-message_id = int(message_id)
+message_id = int(message_id) if message_id and message_id.strip() else None
 # Optional: URL of an outside monitor (Healthchecks.io) that alerts when pings stop
 HEALTHCHECK_PING_URL = os.getenv("HEALTHCHECK_PING_URL")
 # Restore the current status message ID if one was saved
@@ -96,13 +96,17 @@ async def update_bot_message(channel, embed):
     global message_id
 
     try:
+        if message_id is None:
+            # First run: there is no status message yet
+            raise LookupError("no status message yet")
+
         # Try to update the existing status message
         message = await channel.fetch_message(message_id)
         await message.edit(embed=embed)
 
-    except discord.NotFound:
-        # The old message was deleted, so recreate it
-        print("[Discord] Main status message missing. Recreating...")
+    except (discord.NotFound, LookupError):
+        # No message yet, or the old one was deleted, so post a new one
+        print("[Discord] No status message to update. Posting a new one...")
 
         message = await channel.send(embed=embed)
         message_id = message.id

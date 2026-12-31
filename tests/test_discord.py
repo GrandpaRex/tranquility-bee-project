@@ -1,3 +1,4 @@
+import asyncio
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -162,3 +163,68 @@ def test_bot_embed_reflects_the_mqtt_connection(monkeypatch, connected, ever_con
     monkeypatch.setattr(bot, "mqtt_ever_connected", ever_connected)
 
     assert field(bot.build_bot_embed(), "Status") == status
+
+
+class FakeMessage:
+    def __init__(self, message_id):
+        self.id = message_id
+        self.edits = 0
+
+    async def edit(self, embed):
+        self.edits += 1
+
+
+class FakeStatusChannel:
+    def __init__(self, existing=None):
+        self.existing = existing
+        self.sent = []
+
+    async def fetch_message(self, message_id):
+        if self.existing is None or self.existing.id != message_id:
+            raise discord.NotFound(SimpleNamespace(status=404, reason="Not Found"), "gone")
+        return self.existing
+
+    async def send(self, embed):
+        message = FakeMessage(4242)
+        self.sent.append(message)
+        return message
+
+
+@pytest.fixture
+def status_file(tmp_path, monkeypatch):
+    path = tmp_path / "status_message_id.txt"
+    monkeypatch.setattr(bot, "STATUS_MESSAGE_FILE", str(path))
+    return path
+
+
+def test_first_run_posts_a_status_message_and_remembers_it(status_file, monkeypatch):
+    monkeypatch.setattr(bot, "message_id", None)
+    channel = FakeStatusChannel()
+
+    asyncio.run(bot.update_bot_message(channel, bot.build_bot_embed()))
+
+    assert len(channel.sent) == 1
+    assert bot.message_id == 4242
+    assert status_file.read_text() == "4242"
+
+
+def test_existing_status_message_is_edited_in_place(status_file, monkeypatch):
+    existing = FakeMessage(77)
+    monkeypatch.setattr(bot, "message_id", 77)
+    channel = FakeStatusChannel(existing)
+
+    asyncio.run(bot.update_bot_message(channel, bot.build_bot_embed()))
+
+    assert existing.edits == 1
+    assert channel.sent == []
+    assert not status_file.exists()
+
+
+def test_deleted_status_message_is_posted_again(status_file, monkeypatch):
+    monkeypatch.setattr(bot, "message_id", 77)
+    channel = FakeStatusChannel()
+
+    asyncio.run(bot.update_bot_message(channel, bot.build_bot_embed()))
+
+    assert len(channel.sent) == 1
+    assert bot.message_id == 4242
