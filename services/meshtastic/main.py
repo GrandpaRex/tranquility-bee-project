@@ -4,6 +4,7 @@ from pubsub import pub
 from services.meshtastic.packet_handler import process_packet
 from services.meshtastic.mqtt_publisher import serialize_telemetry
 from services.common.mqtt_client import create_mqtt_client
+from services.meshtastic.sender_auth import APPROVED_SENDERS
 import os
 import sys
 import threading
@@ -43,7 +44,18 @@ def shutdown(connection):
         except Exception as error:
             print(f"THG1 close failed: {error}")
     
+def print_approved_nodes():
+    if APPROVED_SENDERS:
+        names = ", ".join(f"{name} ({node})" for node, name in APPROVED_SENDERS.items())
+        print(f"[Auth] Accepting readings from {len(APPROVED_SENDERS)} node(s): {names}")
+    else:
+        print(
+            "[Auth] MESHTASTIC_NODES is not set, so every reading will be rejected. "
+            "Add your node IDs to .env and restart the services."
+        )
+
 if __name__ == '__main__':
+    print_approved_nodes()
     connection = None
     mqtt_client = None
     # A non-zero exit code tells systemd the collector failed, so it restarts it

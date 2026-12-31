@@ -15,8 +15,6 @@ and come at the end.
 - A Meshtastic radio plugged into it by USB. This is your gateway.
 - One or more other Meshtastic nodes out in the yard.
 - A Discord server where you can add a bot.
-- Your own copy (fork) of this repository. The list of nodes you trust lives
-  in the code, so you need a copy you can change.
 
 The commands assume the project lives in `/opt/tranquility` and its data in
 `/srv/tranquility`. Keep those two paths; the service files rely on them.
@@ -40,12 +38,10 @@ sudo usermod -aG docker,dialout "$USER"
 
 ## 2. Get the code
 
-Fork this repository on GitHub, then clone your fork:
-
 ```
 sudo mkdir /opt/tranquility
 sudo chown "$USER": /opt/tranquility
-git clone https://github.com/YOUR-NAME/YOUR-FORK.git /opt/tranquility
+git clone https://github.com/GrandpaRex/tranquility-bee-project.git /opt/tranquility
 cd /opt/tranquility
 ```
 
@@ -170,25 +166,16 @@ If it shows as something other than `/dev/ttyACM0`, set
 
 **Your node list.** Only nodes you list are accepted, so a stranger's node on
 the same mesh cannot add readings to your database. Each node's ID starts with
-`!` and is shown in the Meshtastic app on the node's User page. In your fork
-on GitHub, edit `services/meshtastic/sender_auth.py` so it holds your own
-nodes, including the gateway:
-
-```python
-APPROVED_SENDERS = {
-    "!a1b2c3d4": "Home Gateway",
-    "!e5f6a7b8": "Bee Yard",
-}
-```
-
-Commit the change on GitHub, then fetch it onto the server:
+`!` and is shown in the Meshtastic app on the node's User page. List your
+nodes in `.env`, including the gateway, with a name for each. Keep the quotes:
 
 ```
-git pull
+MESHTASTIC_NODES="!a1b2c3d4=Home Gateway,!e5f6a7b8=Bee Yard"
 ```
 
-Changing the file in your fork, not directly on the server, keeps later
-updates from clashing with it.
+If you do not know a node's ID yet, leave it out for now. Once the services
+are running, the collector's log names every node it turns away, and you can
+add the ID from there (see step 11).
 
 **Each node in the yard.** In the Meshtastic app, check three things:
 
@@ -230,6 +217,9 @@ journalctl -u tranquility-meshtastic -n 20 --no-pager
 All three should say `active`. In the collector's log, a
 `[MQTT] Publish queued: 0` line is a reading that was accepted, and a
 `[Packet] ... from !xxxxxxxx` line is some other packet the radio heard.
+The log starts by listing the nodes it accepts. An
+`[Auth] Rejected packet from !xxxxxxxx` line is a node that is not on your
+list: if it is yours, add it to `MESHTASTIC_NODES` and restart the services.
 
 Then look for:
 
@@ -248,7 +238,8 @@ you do not control, block port 3000 with a firewall.
 |---|---|
 | Collector log: `No such file or directory: '/dev/ttyACM0'` | The radio is unplugged or has another name. Run the `ls` command from step 9 and set `MESHTASTIC_SERIAL_PORT`. |
 | Collector log: `Permission denied` on the radio | Your user is not in the `dialout` group yet. Repeat step 1 and log in again. |
-| Collector log: `[Auth] Rejected packet from !xxxxxxxx` | That node is not in your node list (step 9). |
+| Collector log: `[Auth] Rejected packet from !xxxxxxxx` | That node is not in `MESHTASTIC_NODES` (step 9). Add it, then restart the three services. |
+| Collector log: `MESHTASTIC_NODES is not set` | The node list in `.env` is empty, so no readings are accepted (step 9). |
 | A node shows `[Packet]` lines but never `Publish queued` | **Broadcast Device Metrics** is off on that node. |
 | Any log: `Connection failed: Not authorized` | `MQTT_PASSWORD` in `.env` does not match the password from step 5. Repeat step 5, then `docker compose restart mosquitto`. |
 | Bot log: `Status channel ... not found` | The channel ID is wrong, or the bot was not added to your server. |
@@ -267,7 +258,7 @@ without them.
   mute a node.
 - **Nightly backups** of the database, with an optional second copy on a USB
   drive or in cloud storage: [services/backup/README.md](services/backup/README.md).
-- **Automatic updates** from your fork, which run the tests before switching
+- **Automatic updates** from the repository, which run the tests before switching
   to a new version: [services/deploy/README.md](services/deploy/README.md).
 - **Uptime monitoring.** Create a free check at [Healthchecks.io](https://healthchecks.io)
   for each `..._HEALTHCHECK_PING_URL` setting in `.env`. You are then told when

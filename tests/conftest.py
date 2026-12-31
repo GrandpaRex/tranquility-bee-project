@@ -18,6 +18,9 @@ for name in list(os.environ):
     if name.startswith("DISCORD_ALERT"):
         del os.environ[name]
 
+# A fixed node list, whatever this server's own list is
+os.environ["MESHTASTIC_NODES"] = "!a1b2c3d4=Test Gateway,!e5f6a7b8=Test Yard Node"
+
 # The Discord bot refuses to import without a status channel
 os.environ["DISCORD_STATUS_CHANNEL_ID"] = "1"
 os.environ.pop("DISCORD_STATUS_MESSAGE_ID", None)

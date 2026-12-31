@@ -1,5 +1,5 @@
 from services.meshtastic.packet_handler import process_packet
-from services.meshtastic.sender_auth import APPROVED_SENDERS, is_approved
+from services.meshtastic.sender_auth import APPROVED_SENDERS, is_approved, parse_nodes
 
 # Any approved node will do; the tests should not care which ones exist
 APPROVED = next(iter(APPROVED_SENDERS))
@@ -120,3 +120,40 @@ def test_is_approved():
     assert is_approved(APPROVED)
     assert not is_approved("!deadbeef")
     assert not is_approved(None)
+
+
+# --- The node list setting --------------------------------------------------
+
+def test_node_list_is_read_from_the_setting():
+    assert parse_nodes("!a1b2c3d4=Home Gateway,!e5f6a7b8=Bee Yard") == {
+        "!a1b2c3d4": "Home Gateway",
+        "!e5f6a7b8": "Bee Yard",
+    }
+
+
+def test_node_list_tolerates_quotes_spaces_and_capitals():
+    text = '"  !A1B2C3D4 = Home Gateway ,, !e5f6a7b8=Bee Yard, "'
+
+    assert parse_nodes(text) == {
+        "!a1b2c3d4": "Home Gateway",
+        "!e5f6a7b8": "Bee Yard",
+    }
+
+
+def test_node_without_a_name_is_shown_by_its_id():
+    assert parse_nodes("!a1b2c3d4") == {"!a1b2c3d4": "!a1b2c3d4"}
+
+
+def test_name_may_contain_an_equals_sign():
+    assert parse_nodes("!a1b2c3d4=Yard = North") == {"!a1b2c3d4": "Yard = North"}
+
+
+def test_entries_that_are_not_node_ids_are_ignored(capsys):
+    assert parse_nodes("a1b2c3d4=No Mark,!xyz=Bad,!a1b2c3d4=Good") == {"!a1b2c3d4": "Good"}
+    assert "Ignoring" in capsys.readouterr().out
+
+
+def test_empty_setting_accepts_nothing():
+    assert parse_nodes(None) == {}
+    assert parse_nodes("") == {}
+    assert parse_nodes('""') == {}
