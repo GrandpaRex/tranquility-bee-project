@@ -31,6 +31,11 @@ Prototype 001 is being developed around:
 The initial deployment will support two colonies while the architecture is
 developed and validated.
 
+## Getting Started
+
+[INSTALL.md](INSTALL.md) walks through setting up your own copy, from a blank
+Ubuntu server to readings in Grafana and Discord.
+
 ## Design Principles
 
 ### Local First
