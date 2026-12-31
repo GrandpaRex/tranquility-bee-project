@@ -282,7 +282,7 @@ def build_node_embed(sender, record):
     if heard_at is None:
         health_status = "⚪ Unknown"
         heard_display = "Unknown"
-        color_status = discord.Color.grey()
+        color_status = discord.Color.light_grey()
     else:
         heard_display = discord.utils.format_dt(heard_at, "R")
         age_seconds = (discord.utils.utcnow() - heard_at).total_seconds()
