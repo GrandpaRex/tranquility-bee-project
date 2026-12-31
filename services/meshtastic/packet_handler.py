@@ -4,18 +4,22 @@ def process_packet(packet):
         return
         
     packet_type = packet.get("decoded", {}).get("portnum")
+    sender = packet.get("fromId") or packet.get("from")
+    if isinstance(sender, int):
+        sender = f"!{sender:08x}"
     if packet_type == "TELEMETRY_APP":
-        sender = packet.get("fromId") or packet.get("from")
-        if isinstance(sender, int):
-            sender = f"!{sender:08x}"
         if not is_approved(sender):
             print(f"[Auth] Rejected packet from {sender}")
             return None
         receiver = packet.get("toId", "Missing")
         rssi = packet.get("rxRssi")
         snr = packet.get("rxSnr")
-        metrics = packet.get("decoded", {}).get("telemetry", {}).get("deviceMetrics", {})
+        telemetry = packet.get("decoded", {}).get("telemetry", {})
+        metrics = telemetry.get("deviceMetrics", {})
         if not metrics:
+            # Environment, power and other telemetry share this packet type
+            kinds = ", ".join(key for key in telemetry if key != "time") or "nothing"
+            print(f"[Packet] Telemetry from {sender} has no device metrics (it has: {kinds})")
             return None
         battery = metrics.get("batteryLevel")
         voltage = metrics.get("voltage")
@@ -36,7 +40,6 @@ def process_packet(packet):
              "uptime_hours": uptime_hours
         }
         return record
-    elif packet_type == "TEXT_MESSAGE_APP":
-        print("Text message received")
     else:
-        print("Other packet type received")
+        # Say who sent it, so the log shows which nodes the radio can hear
+        print(f"[Packet] {packet_type} from {sender}")
