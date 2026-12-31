@@ -97,10 +97,7 @@ def test_matches_folders_and_single_files():
     [
         (["services/discord/main.py"], ["tranquility-discord"]),
         (["services/storage/main.py"], ["tranquility-storage"]),
-        (
-            ["services/meshtastic/sender_auth.py"],
-            ["tranquility-meshtastic", "tranquility-storage"],
-        ),
+        (["services/meshtastic/sender_auth.py"], deploy.ALL_SERVICES),
         (["services/common/mqtt_client.py"], deploy.ALL_SERVICES),
         (["requirements.txt"], deploy.ALL_SERVICES),
         (["README.md", "tests/test_deploy.py", "services/deploy/main.py"], []),

@@ -4,6 +4,8 @@ import os
 import paho.mqtt.client as mqtt
 import json
 from services.common.mqtt_client import create_mqtt_client
+from services.discord import alerts
+from services.meshtastic.sender_auth import APPROVED_SENDERS
 import asyncio
 import time
 
@@ -31,6 +33,37 @@ latest_telemetry = {}
 last_heard = {}
 node_message_ids = {}
 
+
+def setting(name, default=None):
+    # Treat a blank line in .env the same as a missing one
+    value = os.getenv(name)
+    if value is None or value.strip() == "":
+        return default
+    return value.strip()
+
+
+# Alerts: one message when a node goes quiet or its battery runs low, and
+# another when it recovers. Set DISCORD_ALERTS=0 to switch them off.
+ALERTS_ENABLED = setting("DISCORD_ALERTS", "1") != "0"
+# Alerts go to the status channel unless another channel is named
+ALERT_CHANNEL_ID = int(setting("DISCORD_ALERT_CHANNEL_ID", str(channel_id)))
+ALERT_SETTINGS = alerts.AlertSettings(
+    offline_seconds=float(setting("DISCORD_ALERT_OFFLINE_MINUTES", "60")) * 60,
+    low_battery_percent=float(setting("DISCORD_ALERT_LOW_BATTERY_PERCENT", "20")),
+    muted=frozenset(
+        node.strip()
+        for node in setting("DISCORD_ALERT_MUTED_NODES", "").split(",")
+        if node.strip()
+    ),
+)
+# What was last reported for each node, kept on disk so a restart does not
+# repeat old alerts
+ALERT_STATE_FILE = "/srv/tranquility/discord/alert_state.json"
+alert_state = {}
+# When the bot last started receiving telemetry without a break; None while
+# it is not receiving. Silence is only trusted after a full window of this.
+listening_since = None
+
 # How far back to look for each node's last reading when the bot starts
 SAVED_TELEMETRY_DAYS = 30
 # The database may still be starting when the server boots, so try a few times
@@ -43,6 +76,12 @@ mqtt_ever_connected = False
 
 intents = discord.Intents.default()
 discord_client = discord.Client(intents=intents)
+
+def mark_listening():
+    # Start the clock again whenever telemetry may have been missed
+    global listening_since
+    listening_since = discord.utils.utcnow() if mqtt_connected else None
+
 
 async def update_bot_message(channel, embed):
     global message_id
@@ -75,6 +114,9 @@ async def update_bot_message(channel, embed):
 async def on_ready():
     print(f"Logged in as {discord_client.user}")
 
+    # Telemetry that arrived before Discord was ready was not kept
+    mark_listening()
+
     # on_ready can fire again after a reconnect, so only start the loop once
     if not hasattr(discord_client, "status_task"):
         discord_client.status_task = asyncio.create_task(
@@ -92,12 +134,14 @@ def on_mqtt_connect(client, userdata, flags, reason_code, properties):
     else:
         mqtt_connected = False
         print(f"[MQTT] Connection failed: {reason_code}")
+    mark_listening()
 
 def on_mqtt_disconnect(client, userdata, disconnect_flags, reason_code, properties):
     global mqtt_connected
 
     # paho reconnects by itself, and on_mqtt_connect sets this back to True
     mqtt_connected = False
+    mark_listening()
     print(f"[MQTT] Discord bot disconnected: {reason_code}")
 
 def on_mqtt_message(client, userdata, message):
@@ -218,6 +262,62 @@ def save_node_message_ids():
     # Replace the original after closing the temporary file
     os.replace(temp_file, NODE_MESSAGES_FILE)
     
+def load_alert_state():
+    try:
+        with open(ALERT_STATE_FILE, "r") as file:
+            saved = json.load(file)
+    except FileNotFoundError:
+        return {}
+    except (OSError, json.JSONDecodeError) as error:
+        print(f"[Alerts] Could not read saved alert state, starting fresh: {error!r}")
+        return {}
+
+    return saved if isinstance(saved, dict) else {}
+
+def save_alert_state():
+    temp_file = ALERT_STATE_FILE + ".tmp"
+
+    with open(temp_file, "w") as file:
+        json.dump(alert_state, file)
+
+    os.replace(temp_file, ALERT_STATE_FILE)
+
+async def send_node_alerts():
+    if not ALERTS_ENABLED:
+        return
+
+    nodes = {
+        sender: (last_heard.get(sender), record.get("battery"))
+        for sender, record in list(latest_telemetry.items())
+    }
+    changes = alerts.check_nodes(
+        alert_state,
+        nodes,
+        discord.utils.utcnow(),
+        listening_since,
+        ALERT_SETTINGS,
+        APPROVED_SENDERS,
+    )
+    if not changes:
+        return
+
+    channel = discord_client.get_channel(ALERT_CHANNEL_ID)
+    if channel is None and any(message for _, _, _, message in changes):
+        # Leave the state alone, so the alert is sent once the channel is back
+        print(f"[Alerts] Alert channel {ALERT_CHANNEL_ID} not found")
+        return
+
+    try:
+        for sender, field, value, message in changes:
+            if message is not None:
+                await channel.send(message)
+                print(f"[Alerts] Sent: {message}")
+
+            # Only recorded once the message is out, so a failed send is retried
+            alert_state.setdefault(sender, {})[field] = value
+    finally:
+        save_alert_state()
+
 async def update_node_embeds():
     channel = discord_client.get_channel(channel_id)
 
@@ -371,6 +471,7 @@ async def update_status_embed():
                 print("[Discord] Status embed updated")
 
                 await update_node_embeds()
+                await send_node_alerts()
 
                 # Only ping after a full successful update
                 await send_heartbeat()
@@ -383,6 +484,7 @@ if __name__ == "__main__":
     mqtt_client = None
     # Restore saved Discord node message IDs
     node_message_ids.update(load_node_message_ids())
+    alert_state.update(load_alert_state())
     # Restore each node's last reading before live telemetry starts arriving
     load_saved_telemetry()
         

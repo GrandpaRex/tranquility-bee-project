@@ -39,8 +39,8 @@ ALL_SERVICES = ["tranquility-meshtastic", "tranquility-storage", "tranquility-di
 RESTART_RULES = [
     ("requirements.txt", ALL_SERVICES),
     ("services/common/", ALL_SERVICES),
-    # storage reads the approved sender list from the meshtastic folder
-    ("services/meshtastic/", ["tranquility-meshtastic", "tranquility-storage"]),
+    # storage and the bot read the approved sender list from the meshtastic folder
+    ("services/meshtastic/", ALL_SERVICES),
     ("services/storage/", ["tranquility-storage"]),
     ("services/discord/", ["tranquility-discord"]),
 ]
